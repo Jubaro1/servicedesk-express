@@ -1037,6 +1037,7 @@ class ChatbotFlotanteFlet:
         if not self._sondeo_activo:
             self._sondeo_activo = True
             self.page.run_task(self._bucle_sondeo_chat_async)
+        await self._bajar_scroll()
 
     def actualizar_estado_ticket_en_vivo(self, ticket_actualizado: Ticket) -> None:
         if (
@@ -1077,12 +1078,15 @@ class ChatbotFlotanteFlet:
         self._actualizar_tarjeta()
 
     async def _bucle_sondeo_chat_async(self) -> None:
-        while self._sondeo_activo and self.estado_bot == "CHAT_TECNICO" and self.ticket_activo is not None:
-            await asyncio.sleep(3.0)
-            if not self._sondeo_activo or self.estado_bot != "CHAT_TECNICO" or self.ticket_activo is None:
-                break
-            if self._visible:
-                await self._cargar_mensajes_servidor_async()
+        try:
+            while self._sondeo_activo and self.estado_bot == "CHAT_TECNICO" and self.ticket_activo is not None:
+                await asyncio.sleep(1.5)
+                if not self._sondeo_activo or self.estado_bot != "CHAT_TECNICO" or self.ticket_activo is None:
+                    break
+                if self._visible:
+                    await self._cargar_mensajes_servidor_async()
+        finally:
+            self._sondeo_activo = False
 
     async def _cargar_mensajes_servidor_async(self) -> None:
         if not self.ticket_activo or self._enviando:
@@ -1099,9 +1103,10 @@ class ChatbotFlotanteFlet:
         hubo = False
         for d in resp.get("mensajes", []):
             m = MensajeChatTicket.from_dict(d)
-            if m.id in self._ids_renderizados:
+            mid = str(m.id)
+            if mid in self._ids_renderizados:
                 continue
-            self._ids_renderizados.add(m.id)
+            self._ids_renderizados.add(mid)
             hora = m.fecha.split(" ")[-1][:5] if " " in m.fecha else ""
             es_mio = m.autor_rol == "Usuario solicitante"
             self.lista_mensajes.controls.append(

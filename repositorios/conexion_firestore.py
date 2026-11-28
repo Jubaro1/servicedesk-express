@@ -93,6 +93,7 @@ class GestorFirestore:
         if not os.path.exists(self.ruta_cache_local):
             return
         try:
+            mtime = os.path.getmtime(self.ruta_cache_local)
             with open(self.ruta_cache_local, "r", encoding="utf-8") as f:
                 data = json.load(f)
             if not isinstance(data, dict):
@@ -103,6 +104,16 @@ class GestorFirestore:
                         if col == "usuarios":
                             docs = {k: v for k, v in docs.items() if str(k) in ("2", "4", "5")}
                         self._colecciones_memoria[col] = docs
+                self._mtime_cache_local = mtime
+        except Exception:
+            pass
+
+    def _recargar_cache_local_si_cambio(self) -> None:
+        try:
+            if os.path.exists(self.ruta_cache_local):
+                mtime = os.path.getmtime(self.ruta_cache_local)
+                if mtime > getattr(self, "_mtime_cache_local", 0.0):
+                    self._cargar_cache_local()
         except Exception:
             pass
 
@@ -110,10 +121,12 @@ class GestorFirestore:
         try:
             with self.mutex_db:
                 copia = {k: dict(v) for k, v in self._colecciones_memoria.items()}
-            ruta_tmp = self.ruta_cache_local + ".tmp"
+            ruta_tmp = self.ruta_cache_local + f".{os.getpid()}.tmp"
             with open(ruta_tmp, "w", encoding="utf-8") as f:
                 json.dump(copia, f, ensure_ascii=False)
             os.replace(ruta_tmp, self.ruta_cache_local)
+            with self.mutex_db:
+                self._mtime_cache_local = os.path.getmtime(self.ruta_cache_local)
         except Exception:
             pass
 
@@ -426,6 +439,7 @@ class GestorFirestore:
 
     def obtener_documento(self, coleccion: str, doc_id: str) -> Optional[Dict[str, Any]]:
         inicio = time.perf_counter()
+        self._recargar_cache_local_si_cambio()
         with self.mutex_db:
             self.contador_operaciones_io += 1
             encontrado = self._colecciones_memoria.get(coleccion, {}).get(str(doc_id))
@@ -434,6 +448,7 @@ class GestorFirestore:
 
     def listar_coleccion(self, coleccion: str) -> List[Dict[str, Any]]:
         inicio = time.perf_counter()
+        self._recargar_cache_local_si_cambio()
         with self.mutex_db:
             self.contador_operaciones_io += 1
             docs_mem = list(self._colecciones_memoria.get(coleccion, {}).values())

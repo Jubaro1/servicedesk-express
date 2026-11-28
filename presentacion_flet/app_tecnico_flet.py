@@ -1302,12 +1302,22 @@ class AppTecnicoFlet:
                 )
             )
 
-        mensajes = await asyncio.to_thread(self.ticket_service.listar_mensajes_chat, tid)
+        resp_chat = await asyncio.to_thread(
+            self.cliente_tcp.enviar_comando_sincrono,
+            "LISTAR_MENSAJES_CHAT",
+            {"ticket_id": tid},
+        )
+        if resp_chat.get("ok") and isinstance(resp_chat.get("mensajes"), list):
+            mensajes = [MensajeChatTicket.from_dict(d) for d in resp_chat["mensajes"]]
+        else:
+            mensajes = await asyncio.to_thread(self.ticket_service.listar_mensajes_chat, tid)
+
         hubo_nuevos = False
         for m in mensajes:
-            if m.id in self._ids_chat_render:
+            mid = str(m.id)
+            if mid in self._ids_chat_render:
                 continue
-            self._ids_chat_render.add(m.id)
+            self._ids_chat_render.add(mid)
             self.lista_chat_tecnico.controls.append(
                 self._construir_bloque_mensaje_tipi(
                     autor=m.autor_nombre,
@@ -1934,8 +1944,10 @@ class AppTecnicoFlet:
                         await self._refrescar_chat_ticket_async(False)
                 elif self.modulo_actual == "informes":
                     await self._refrescar_reportes_async()
-            elif ticks % 3 == 0 and self.modulo_actual == "tickets" and self.mostrando_detalle_ticket and self.ticket_sel is not None:
+            elif self.modulo_actual == "tickets" and self.mostrando_detalle_ticket and self.ticket_sel is not None:
                 await self._refrescar_chat_ticket_async(False)
+            elif ticks % 4 == 0 and self.modulo_actual == "tickets":
+                await self._refrescar_tickets_async()
 
             ticks += 1
             await asyncio.sleep(1.0)
