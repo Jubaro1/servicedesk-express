@@ -1,0 +1,19 @@
+# Byte-compiled / cache de Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Credenciales privadas de Firebase (NUNCA subir a un repositorio público de GitHub)
+serviceAccountKey.json
+*firebase-adminsdk*.json
+
+# Variables de entorno y archivos temporales
+.env
+*.log
+.DS_Store
+Thumbs.db
