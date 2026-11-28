@@ -12,6 +12,12 @@ env/
 serviceAccountKey.json
 *firebase-adminsdk*.json
 
+# Archivos ejecutables o scripts por lotes (.bat, .cmd, .exe)
+*.bat
+*.cmd
+*.exe
+*.msi
+
 # Variables de entorno y archivos temporales
 .env
 *.log

@@ -164,6 +164,8 @@ def _normalizar_clave_usuario(usuario_key: Optional[str]) -> str:
         return "tecnico"
     if k in ("empleado1", "4"):
         return "empleado1"
+    if k in ("empleado2", "5"):
+        return "empleado2"
     return k or "default"
 
 

@@ -17,8 +17,173 @@ from typing import Dict, Any, List, Optional, Callable
 import flet as ft
 from modelos.entidades import Usuario, Ticket, ActivoTecnologico, MensajeChatTicket
 from red_multihilo.cliente_tcp import ClienteTCPTickets
-from presentacion.chatbot_claro_popup import ARBOL_CHATBOT_CLARO
 from presentacion_flet.tema_flet import PALETA_FLET, sombra_suave, obtener_iniciales
+
+
+ARBOL_CHATBOT_CLARO: List[Dict[str, Any]] = [
+    {
+        "numero": "1",
+        "titulo": "Internet y Redes",
+        "subtitulo": "Sin conexión, Wi-Fi lento o VPN",
+        "categoria": "Redes",
+        "urgencia": "Alta",
+        "tipo_activo_preferido": "Red",
+        "subopciones": [
+            {
+                "numero": "1",
+                "asunto": "No tengo conexión a Internet en mi equipo",
+                "respuesta_bot": (
+                    "¡Claro! Verifica que el cable de red esté firme o reconéctate a la red Wi-Fi corporativa. "
+                    "Luego abre una terminal y ejecuta \"ipconfig /renew\"."
+                ),
+            },
+            {
+                "numero": "2",
+                "asunto": "La red Wi-Fi o conexión LAN está muy lenta",
+                "respuesta_bot": (
+                    "Te recomiendo cambiar a la banda Wi-Fi de 5 GHz más cercana, cerrar descargas en segundo plano "
+                    "y reiniciar el adaptador de red en Windows."
+                ),
+            },
+            {
+                "numero": "3",
+                "asunto": "No puedo conectarme a la VPN institucional",
+                "respuesta_bot": (
+                    "Cierra por completo FortiClient VPN, haz clic derecho sobre su icono y ábrelo como "
+                    "\"Administrador\". Verifica también que tu clave institucional esté activa."
+                ),
+            },
+        ],
+    },
+    {
+        "numero": "2",
+        "titulo": "Impresoras y Equipos",
+        "subtitulo": "Cola de impresión, monitor o periféricos",
+        "categoria": "Hardware",
+        "urgencia": "Media",
+        "tipo_activo_preferido": "Impresora",
+        "subopciones": [
+            {
+                "numero": "1",
+                "asunto": "La impresora no imprime o deja trabajos en cola",
+                "respuesta_bot": (
+                    "Revisa que la impresora tenga papel y no muestre luz roja. En Windows abre \"Impresoras y escáneres\", "
+                    "vacía la cola de impresión y reinicia la impresora por 15 segundos."
+                ),
+            },
+            {
+                "numero": "2",
+                "asunto": "Mi computador no enciende o no da imagen",
+                "respuesta_bot": (
+                    "Comprueba que el cable de energía y el cable HDMI/DisplayPort del monitor estén bien ajustados. "
+                    "Mantén presionado el botón de encendido del PC por 10 segundos y vuelve a iniciarlo."
+                ),
+            },
+            {
+                "numero": "3",
+                "asunto": "Falla en teclado, mouse o puertos USB",
+                "respuesta_bot": (
+                    "Desconecta el periférico USB y conéctalo en otro puerto trasero del equipo. "
+                    "Si es inalámbrico, revisa el interruptor de encendido y las baterías."
+                ),
+            },
+        ],
+    },
+    {
+        "numero": "3",
+        "titulo": "Software y Aplicaciones",
+        "subtitulo": "Programas bloqueados, Office o lentitud",
+        "categoria": "Software",
+        "urgencia": "Media",
+        "tipo_activo_preferido": "Estación de Trabajo",
+        "subopciones": [
+            {
+                "numero": "1",
+                "asunto": "Un programa se cierra solo o dice 'No responde'",
+                "respuesta_bot": (
+                    "Presiona Ctrl + Shift + Esc para abrir el Administrador de tareas, finaliza el proceso bloqueado "
+                    "y vuelve a abrir la aplicación ejecutándola como Administrador."
+                ),
+            },
+            {
+                "numero": "2",
+                "asunto": "Error al abrir documentos en Office, Excel o PDF",
+                "respuesta_bot": (
+                    "Inicia la aplicación manteniendo presionada la tecla Ctrl (Modo Seguro) y verifica en las "
+                    "propiedades del archivo que no esté marcado como bloqueado."
+                ),
+            },
+            {
+                "numero": "3",
+                "asunto": "El sistema operativo está demasiado lento",
+                "respuesta_bot": (
+                    "Verifica en el Administrador de tareas si algún proceso supera el 85% de CPU o memoria RAM "
+                    "y realiza un reinicio completo de Windows para liberar caché."
+                ),
+            },
+        ],
+    },
+    {
+        "numero": "4",
+        "titulo": "Accesos y Contraseñas",
+        "subtitulo": "Cuenta bloqueada, correo o permisos",
+        "categoria": "Accesos y Cuentas",
+        "urgencia": "Media",
+        "tipo_activo_preferido": "Servidor",
+        "subopciones": [
+            {
+                "numero": "1",
+                "asunto": "Mi cuenta aparece bloqueada o mi clave expiró",
+                "respuesta_bot": (
+                    "Verifica que Bloq Mayús esté desactivado. Si superaste los intentos fallidos, espera 10 minutos "
+                    "para el desbloqueo automático o solicita restablecimiento con el técnico."
+                ),
+            },
+            {
+                "numero": "2",
+                "asunto": "No puedo enviar ni recibir correos institucionales",
+                "respuesta_bot": (
+                    "Ingresa desde el navegador web para confirmar el estado de tu cuenta y verifica que no tengas "
+                    "adjuntos mayores a 25 MB retenidos en la bandeja de salida."
+                ),
+            },
+            {
+                "numero": "3",
+                "asunto": "Necesito permisos en una carpeta o sistema",
+                "respuesta_bot": (
+                    "Cierra tu sesión de Windows y vuelve a ingresar para actualizar tus permisos de red. "
+                    "Si es un acceso nuevo, pásalo al técnico para que lo habilite."
+                ),
+            },
+        ],
+    },
+    {
+        "numero": "5",
+        "titulo": "Servidores y Campus Virtual",
+        "subtitulo": "Caída de plataforma o base de datos",
+        "categoria": "Servidores",
+        "urgencia": "Alta",
+        "tipo_activo_preferido": "Servidor",
+        "subopciones": [
+            {
+                "numero": "1",
+                "asunto": "El Campus Virtual o sistema web no carga",
+                "respuesta_bot": (
+                    "Presiona Ctrl + F5 en el navegador para recargar sin caché o prueba en una ventana de incógnito. "
+                    "Si el error persiste en tu área, conéctate con el técnico."
+                ),
+            },
+            {
+                "numero": "2",
+                "asunto": "Error de conexión con la Base de Datos central",
+                "respuesta_bot": (
+                    "Confirma que tu estación esté conectada a la red LAN del bloque autorizado, cierra el sistema "
+                    "por 10 segundos y vuelve a autenticar tu sesión."
+                ),
+            },
+        ],
+    },
+]
 
 
 def construir_burbuja_chat_flet(

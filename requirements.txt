@@ -2,5 +2,3 @@ flet>=1.1.2
 flet-desktop>=1.1.2
 firebase-admin>=6.5.0
 reportlab>=4.1.0
-customtkinter>=5.2.2
-matplotlib>=3.8.0

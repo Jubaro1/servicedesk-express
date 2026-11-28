@@ -101,7 +101,7 @@ class GestorFirestore:
                 for col, docs in data.items():
                     if col in self._colecciones_memoria and isinstance(docs, dict):
                         if col == "usuarios":
-                            docs = {k: v for k, v in docs.items() if str(k) in ("2", "4")}
+                            docs = {k: v for k, v in docs.items() if str(k) in ("2", "4", "5")}
                         self._colecciones_memoria[col] = docs
         except Exception:
             pass
@@ -226,7 +226,7 @@ class GestorFirestore:
                     docs_limpios: Dict[str, Dict[str, Any]] = {}
                     for d in snaps:
                         doc_id = str(d.id)
-                        if nombre_col == "usuarios" and doc_id not in ("2", "4"):
+                        if nombre_col == "usuarios" and doc_id not in ("2", "4", "5"):
                             continue
                         item = d.to_dict() or {}
                         item["id"] = doc_id
@@ -469,10 +469,11 @@ class GestorFirestore:
             if self._colecciones_memoria["usuarios"]:
                 return
 
-            # Solo 2 cuentas activas en el sistema: Técnico (Juan David Piracón Guauque) y Solicitante (empleado1)
+            # 3 cuentas activas (sin admin): Técnico (Juan David Piracón Guauque), empleado1 y empleado2
             usuarios_seed = [
                 ("2", "tecnico", "Juan David Piracón Guauque", "jpiracon@unitropico.edu.co", "Técnico de soporte", "tecnico123"),
                 ("4", "empleado1", "Laura Sofía Mendoza", "lmendoza@unitropico.edu.co", "Usuario solicitante", "user123"),
+                ("5", "empleado2", "Carlos Andrés Ramírez", "cramirez@unitropico.edu.co", "Usuario solicitante", "user123"),
             ]
             for uid, uname, nombre, correo, rol, clave in usuarios_seed:
                 pwd_hash, salt = generar_hash_password(clave)
