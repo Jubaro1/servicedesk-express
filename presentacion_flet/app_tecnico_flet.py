@@ -746,8 +746,8 @@ class AppTecnicoFlet:
                         content=ft.Text("Estado / SLA", size=12, weight=ft.FontWeight.W_600, color=PALETA_FLET["text_muted"]),
                     ),
                     ft.Container(
-                        width=130,
-                        content=ft.Text("Asignado a", size=12, weight=ft.FontWeight.W_600, color=PALETA_FLET["text_muted"]),
+                        width=200,
+                        content=ft.Text("Técnico Asignado", size=12, weight=ft.FontWeight.W_600, color=PALETA_FLET["text_muted"]),
                     ),
                     ft.Container(
                         width=125,
@@ -866,7 +866,44 @@ class AppTecnicoFlet:
             focused_border_color=PALETA_FLET["ocean"],
         )
 
-        # Barra de acciones superior dentro de la tarjeta (como '[ Reply ] [ Assign ▾ ] [ Status ▾ ]')
+        self.dd_det_tecnico = ft.Dropdown(
+            width=215,
+            dense=True,
+            text_size=12,
+            border_radius=8,
+            border_color=PALETA_FLET["border"],
+            bgcolor=PALETA_FLET["surface"],
+            color=PALETA_FLET["text_dark"],
+            hint_text="Seleccionar técnico...",
+            options=[],
+        )
+
+        # Barra de acciones superior dentro de la tarjeta (Asignación exclusiva del Administrador)
+        controles_izq_toolbar: List[ft.Control] = []
+        if self._es_admin():
+            controles_izq_toolbar.extend(
+                [
+                    self.dd_det_tecnico,
+                    crear_boton_neutro(
+                        "Asignar Técnico",
+                        ft.Icons.PERSON_ADD_ALT_1_OUTLINED,
+                        lambda _e: self.page.run_task(self._asignar_tecnico_seleccionado_async),
+                    ),
+                ]
+            )
+        controles_izq_toolbar.extend(
+            [
+                self.dd_det_estado,
+                crear_boton_pildora(
+                    "Guardar Solución y Estado",
+                    ft.Icons.CHECK_ROUNDED,
+                    PALETA_FLET["ocean"],
+                    lambda _e: self.page.run_task(self._guardar_solucion_async),
+                    alto=34,
+                ),
+            ]
+        )
+
         toolbar_conversacion = ft.Container(
             padding=ft.Padding.symmetric(horizontal=16, vertical=12),
             border=ft.Border.only(bottom=ft.BorderSide(1, PALETA_FLET["border"])),
@@ -876,21 +913,8 @@ class AppTecnicoFlet:
                 controls=[
                     ft.Row(
                         spacing=8,
-                        controls=[
-                            crear_boton_neutro(
-                                "Asignarme",
-                                ft.Icons.PERSON_ADD_ALT_1_OUTLINED,
-                                lambda _e: self.page.run_task(self._asignarme_ticket_async),
-                            ),
-                            self.dd_det_estado,
-                            crear_boton_pildora(
-                                "Guardar Solución y Estado",
-                                ft.Icons.CHECK_ROUNDED,
-                                PALETA_FLET["ocean"],
-                                lambda _e: self.page.run_task(self._guardar_solucion_async),
-                                alto=34,
-                            ),
-                        ],
+                        wrap=True,
+                        controls=controles_izq_toolbar,
                     ),
                     crear_boton_neutro(
                         "Refrescar chat",
@@ -1090,6 +1114,20 @@ class AppTecnicoFlet:
         self.lbl_cust_sla.value = f"{t.estado_sla} ({t.horas_transcurridas:.1f}h / {t.horas_limite_sla:.0f}h)"
         self.lbl_cust_tec.value = t.tecnico_nombre or "Sin asignar"
 
+        if self._es_admin() and hasattr(self, "dd_det_tecnico"):
+            tecs = [
+                u for u in self.usuario_service.listar_usuarios()
+                if u.activo and u.rol == "Técnico de soporte"
+            ]
+            self.dd_det_tecnico.options = [
+                ft.dropdown.Option(key=str(u.id), text=u.nombre_completo) for u in tecs
+            ]
+            ids_tecs = {str(u.id) for u in tecs}
+            if t.tecnico_id and str(t.tecnico_id) in ids_tecs:
+                self.dd_det_tecnico.value = str(t.tecnico_id)
+            else:
+                self.dd_det_tecnico.value = str(tecs[0].id) if tecs else None
+
         es_activo = t.estado in ("Abierto", "Asignado", "En Proceso")
         self.txt_chat_tec.disabled = not es_activo
         self.txt_chat_tec.hint_text = (
@@ -1184,7 +1222,20 @@ class AppTecnicoFlet:
         )
 
     async def _refrescar_tickets_async(self) -> None:
-        tickets_all = await asyncio.to_thread(self.ticket_service.consultar_tickets)
+        if self._es_admin():
+            tickets_all = await asyncio.to_thread(self.ticket_service.consultar_tickets)
+        else:
+            tec_id = str(self.usuario_actual.id) if self.usuario_actual else None
+            tickets_all = await asyncio.to_thread(
+                self.ticket_service.consultar_tickets,
+                "",
+                "Todos",
+                "Todas",
+                "Todas",
+                "Todos",
+                None,
+                tec_id,
+            )
         self.tickets_cache = {str(t.id): t for t in tickets_all}
 
         cnt_todos = len(tickets_all)
@@ -1286,12 +1337,12 @@ class AppTecnicoFlet:
                                 ),
                             ),
                             ft.Container(
-                                width=130,
+                                width=200,
                                 content=ft.Text(
-                                    (t.tecnico_nombre or "Sin asignar").split()[0],
+                                    t.tecnico_nombre or "Sin asignar",
                                     size=12,
                                     weight=ft.FontWeight.W_500,
-                                    color=PALETA_FLET["text_dark"],
+                                    color=PALETA_FLET["text_dark"] if t.tecnico_id else PALETA_FLET["amber"],
                                     no_wrap=True,
                                 ),
                             ),
@@ -1423,22 +1474,28 @@ class AppTecnicoFlet:
 
         await self._refrescar_chat_ticket_async(False)
 
-    async def _asignarme_ticket_async(self) -> None:
-        if not self.ticket_sel or not self.usuario_actual:
+    async def _asignar_tecnico_seleccionado_async(self) -> None:
+        if not self._es_admin() or not self.ticket_sel or not self.usuario_actual:
+            return
+        tec_id = self.dd_det_tecnico.value
+        if not tec_id:
+            self._notificar("Selecciona un técnico de soporte para asignar el ticket.", PALETA_FLET["amber"])
             return
         resp = await asyncio.to_thread(
             self.cliente_tcp.enviar_comando_sincrono,
             "ASIGNAR_TICKET",
             {
                 "ticket_id": self.ticket_sel.id,
-                "tecnico_id": self.usuario_actual.id,
+                "tecnico_id": str(tec_id),
                 "usuario_responsable": self.usuario_actual.nombre_completo,
             },
         )
         if not resp.get("ok"):
             self._notificar(resp.get("mensaje", "No se pudo asignar el ticket."), PALETA_FLET["danger"])
             return
-        self._notificar(f"Ticket {self.ticket_sel.codigo} asignado a ti.", PALETA_FLET["success"])
+        t_resp = resp.get("ticket") or {}
+        tec_nom = t_resp.get("tecnico_nombre", "técnico seleccionado")
+        self._notificar(f"Ticket {self.ticket_sel.codigo} asignado a {tec_nom}.", PALETA_FLET["success"])
         await self._refrescar_tickets_async()
 
     async def _guardar_solucion_async(self) -> None:
@@ -1446,17 +1503,6 @@ class AppTecnicoFlet:
             return
         nuevo_est = self.dd_det_estado.value or "En Proceso"
         notas = (self.txt_det_notas.value or "").strip()
-
-        if not self.ticket_sel.tecnico_id:
-            await asyncio.to_thread(
-                self.cliente_tcp.enviar_comando_sincrono,
-                "ASIGNAR_TICKET",
-                {
-                    "ticket_id": self.ticket_sel.id,
-                    "tecnico_id": self.usuario_actual.id,
-                    "usuario_responsable": self.usuario_actual.nombre_completo,
-                },
-            )
 
         resp = await asyncio.to_thread(
             self.cliente_tcp.enviar_comando_sincrono,

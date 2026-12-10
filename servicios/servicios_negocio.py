@@ -522,10 +522,10 @@ class TicketService:
                 urgencia=urgencia,
                 criticidad_activo=activo.criticidad,
             )
-            tecnico_auto = self._seleccionar_tecnico_automatico()
-            tec_id = tecnico_auto.id if tecnico_auto else None
-            tec_nombre = tecnico_auto.nombre_completo if tecnico_auto else "En cola de asignación"
-            estado_inicial = "Asignado" if tecnico_auto else "Abierto"
+            # La asignación de técnico la realiza el Super Administrador desde su panel
+            tec_id = None
+            tec_nombre = "Sin asignar"
+            estado_inicial = "Abierto"
 
             ahora_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             nuevo = Ticket(

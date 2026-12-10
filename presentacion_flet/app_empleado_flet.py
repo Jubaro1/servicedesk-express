@@ -945,7 +945,7 @@ class AppEmpleadoFlet:
 
         nuevos_tickets = [Ticket.from_dict(d) for d in resp_t.get("tickets", [])]
         firma_nueva = tuple(
-            (t.id, t.estado, t.estado_sla, t.notas_solucion, t.prioridad) for t in nuevos_tickets
+            (t.id, t.estado, t.estado_sla, t.notas_solucion, t.prioridad, t.tecnico_nombre) for t in nuevos_tickets
         )
         hubo_cambio = firma_nueva != self._ultima_firma_tickets
         self.tickets_remotos = nuevos_tickets
@@ -1033,7 +1033,7 @@ class AppEmpleadoFlet:
                     no_wrap=True,
                 ),
                 ft.Text(
-                    f"{t.activo_nombre} · {t.fecha_creacion}",
+                    f"{t.activo_nombre} · Técnico: {t.tecnico_nombre or 'Sin asignar'} · {t.fecha_creacion}",
                     size=11,
                     color=PALETA_FLET["text_muted"],
                     no_wrap=True,
