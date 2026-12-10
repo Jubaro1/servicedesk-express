@@ -160,6 +160,8 @@ PALETA_FLET: Dict[str, str] = dict(PALETA_CLARA)
 
 def _normalizar_clave_usuario(usuario_key: Optional[str]) -> str:
     k = (usuario_key or "default").strip().lower()
+    if k in ("admin", "1"):
+        return "admin"
     if k in ("tecnico", "juandavidpiraconguauque", "2"):
         return "tecnico"
     if k in ("empleado1", "4"):

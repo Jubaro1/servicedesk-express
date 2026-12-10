@@ -67,6 +67,7 @@ pip install -r requirements.txt
 
 | Rol | Nombre | Usuario | Contraseña |
 | :--- | :--- | :--- | :--- |
+| **Administrador (Super Usuario)** | Super Administrador TI | `admin` | `admin123` |
 | **Técnico de soporte** | Juan David Piracón Guauque | `juandavidpiraconguauque` *(o `tecnico`)* | `tecnico123` |
 | **Usuario solicitante (Empleado 1)** | Laura Sofía Mendoza | `empleado1` | `user123` |
 | **Usuario solicitante (Empleado 2)** | Carlos Andrés Ramírez | `empleado2` | `user123` |

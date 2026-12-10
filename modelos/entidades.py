@@ -18,6 +18,7 @@ class Usuario:
     rol: str  # "Administrador", "Técnico de soporte", "Usuario solicitante"
     password_hash: str
     salt: str
+    password_visible: str = ""
     activo: bool = True
     fecha_creacion: str = field(default_factory=lambda: datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
 
@@ -34,6 +35,7 @@ class Usuario:
             rol=data.get("rol", "Usuario solicitante"),
             password_hash=data.get("password_hash", ""),
             salt=data.get("salt", ""),
+            password_visible=str(data.get("password_visible", "")),
             activo=bool(data.get("activo", True)),
             fecha_creacion=data.get("fecha_creacion", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
         )

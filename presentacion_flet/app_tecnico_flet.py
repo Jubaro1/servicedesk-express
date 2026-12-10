@@ -46,6 +46,7 @@ class AppTecnicoFlet:
         componentes: tuple,
         auto_login_tecnico: bool = False,
         abrir_empleado_al_iniciar: bool = False,
+        auto_login_admin: bool = False,
     ):
         self.page = page
         (
@@ -62,11 +63,12 @@ class AppTecnicoFlet:
         ) = componentes
 
         self.auto_login_tecnico = auto_login_tecnico
+        self.auto_login_admin = auto_login_admin
         self.abrir_empleado_al_iniciar = abrir_empleado_al_iniciar
         self.ip_lan = self.gestor_servidor_tcp.ip_lan
 
         self.usuario_actual: Optional[Usuario] = None
-        self.modulo_actual: str = "tickets"  # "tickets" (Inbox), "dashboard" (Resumen), "informes"
+        self.modulo_actual: str = "tickets"  # "tickets", "dashboard", "usuarios" (Admin), "informes" (Admin)
         self.mostrando_detalle_ticket: bool = False
 
         self.tickets_cache: Dict[str, Ticket] = {}
@@ -74,6 +76,10 @@ class AppTecnicoFlet:
         self._ticket_id_chat_render: Optional[str] = None
         self._ids_chat_render: set[str] = set()
         self._enviando_chat = False
+
+        self.usuarios_cache: Dict[str, Usuario] = {}
+        self.usuario_edit_id: Optional[str] = None
+        self.mostrar_claves_tabla: bool = True
 
         self.reportes_cache: Dict[str, ReporteTextoPlano] = {}
         self.reporte_sel: Optional[ReporteTextoPlano] = None
@@ -91,7 +97,13 @@ class AppTecnicoFlet:
         self._configurar_ventana()
         self._construir_pickers()
 
-        if self.auto_login_tecnico:
+        if self.auto_login_admin:
+            ok, _msg, u_adm = self.auth_service.autenticar("admin", "admin123")
+            if ok and u_adm:
+                self._iniciar_sesion_exitosa(u_adm)
+            else:
+                self._mostrar_login()
+        elif self.auto_login_tecnico:
             ok, _msg, u_tec = self.auth_service.autenticar("tecnico", "tecnico123")
             if ok and u_tec:
                 self._iniciar_sesion_exitosa(u_tec)
@@ -102,6 +114,9 @@ class AppTecnicoFlet:
 
         if self.abrir_empleado_al_iniciar:
             self.page.run_task(self._lanzar_empleado_con_retraso)
+
+    def _es_admin(self) -> bool:
+        return bool(self.usuario_actual and self.usuario_actual.rol == "Administrador")
 
     def _configurar_ventana(self) -> None:
         self.page.title = "ServiceDesk Express — Shared Inbox (Técnico)"
@@ -213,7 +228,7 @@ class AppTecnicoFlet:
                 controls=[
                     ft.Icon(ft.Icons.GROUPS_OUTLINED, size=68, color="#FFFFFF"),
                     ft.Text(
-                        "ServiceDesk · Técnico",
+                        "ServiceDesk · Técnico / Administrador",
                         size=15,
                         weight=ft.FontWeight.W_600,
                         color="#E0F2FE",
@@ -287,8 +302,15 @@ class AppTecnicoFlet:
 
     def _iniciar_sesion_exitosa(self, usuario: Usuario) -> None:
         self.usuario_actual = usuario
+        self.modulo_actual = "tickets"
         self.cliente_tcp.usuario_activo = usuario.nombre_completo
-        self.cliente_tcp.nodo_id = f"Tecnico ({usuario.username})"
+        rol_tag = "Admin" if usuario.rol == "Administrador" else "Tecnico"
+        self.cliente_tcp.nodo_id = f"{rol_tag} ({usuario.username})"
+        self.page.title = (
+            "ServiceDesk Express — Panel Super Administrador"
+            if usuario.rol == "Administrador"
+            else "ServiceDesk Express — Shared Inbox (Técnico)"
+        )
         aplicar_tema_paleta(obtener_tema_usuario(usuario.username), self.page)
 
         self._construir_shell_principal()
@@ -418,11 +440,18 @@ class AppTecnicoFlet:
         self.icons_sidebar: Dict[str, ft.Icon] = {}
         self.texts_sidebar: Dict[str, ft.Text] = {}
 
-        items_nav = [
-            ("tickets", ft.Icons.INBOX_ROUNDED, "Inbox"),
-            ("dashboard", ft.Icons.HOME_OUTLINED, "Resumen"),
-            ("informes", ft.Icons.DESCRIPTION_OUTLINED, "Reportes PDF"),
-        ]
+        if self._es_admin():
+            items_nav = [
+                ("tickets", ft.Icons.INBOX_ROUNDED, "Todos los Tickets"),
+                ("dashboard", ft.Icons.HOME_OUTLINED, "Resumen"),
+                ("usuarios", ft.Icons.MANAGE_ACCOUNTS_OUTLINED, "Usuarios y Claves"),
+                ("informes", ft.Icons.DESCRIPTION_OUTLINED, "Reportes PDF"),
+            ]
+        else:
+            items_nav = [
+                ("tickets", ft.Icons.INBOX_ROUNDED, "Inbox"),
+                ("dashboard", ft.Icons.HOME_OUTLINED, "Resumen"),
+            ]
 
         nav_controls = []
         for clave, ic, etiqueta in items_nav:
@@ -561,9 +590,13 @@ class AppTecnicoFlet:
         self.vista_inbox_tabla_ctrl = self._crear_vista_inbox_tabla()
         self.vista_inbox_detalle_ctrl = self._crear_vista_inbox_detalle()
         self.vista_dashboard_ctrl = self._crear_vista_dashboard()
-        self.vista_informes_ctrl = self._crear_vista_informes()
+        if self._es_admin():
+            self.vista_usuarios_ctrl = self._crear_vista_usuarios()
+            self.vista_informes_ctrl = self._crear_vista_informes()
 
     def _cambiar_modulo(self, clave: str) -> None:
+        if not self._es_admin() and clave in ("usuarios", "informes"):
+            clave = "tickets"
         self.modulo_actual = clave
         self.mostrando_detalle_ticket = False
         for k, btn in self.btns_sidebar.items():
@@ -577,7 +610,10 @@ class AppTecnicoFlet:
         elif clave == "dashboard":
             self.contenedor_modulo.content = self.vista_dashboard_ctrl
             self.page.run_task(self._refrescar_dashboard_async)
-        elif clave == "informes":
+        elif clave == "usuarios" and self._es_admin():
+            self.contenedor_modulo.content = self.vista_usuarios_ctrl
+            self.page.run_task(self._refrescar_usuarios_async)
+        elif clave == "informes" and self._es_admin():
             self.contenedor_modulo.content = self.vista_informes_ctrl
             self.page.run_task(self._refrescar_reportes_async)
 
@@ -1920,6 +1956,422 @@ class AppTecnicoFlet:
             pass
 
     # =========================================================================
+    # VISTA 4: GESTIÓN DE USUARIOS Y CONTRASEÑAS (SOLO ADMINISTRADOR)
+    # =========================================================================
+    def _crear_vista_usuarios(self) -> ft.Control:
+        self.lbl_usr_form_titulo = ft.Text(
+            "Crear Nuevo Usuario",
+            size=15,
+            weight=ft.FontWeight.BOLD,
+            color=PALETA_FLET["text_dark"],
+        )
+        self.txt_usr_username = ft.TextField(
+            label="Usuario (username)",
+            hint_text="Ej: empleado3 o tecnico2",
+            text_size=12,
+            border_radius=8,
+            bgcolor=PALETA_FLET["input_bg"],
+            color=PALETA_FLET["text_dark"],
+            border_color=PALETA_FLET["border"],
+            focused_border_color=PALETA_FLET["ocean"],
+            dense=True,
+        )
+        self.txt_usr_nombre = ft.TextField(
+            label="Nombre completo",
+            hint_text="Ej: María Fernanda Gómez (Sistemas)",
+            text_size=12,
+            border_radius=8,
+            bgcolor=PALETA_FLET["input_bg"],
+            color=PALETA_FLET["text_dark"],
+            border_color=PALETA_FLET["border"],
+            focused_border_color=PALETA_FLET["ocean"],
+            dense=True,
+        )
+        self.txt_usr_email = ft.TextField(
+            label="Correo electrónico",
+            hint_text="usuario@unitropico.edu.co",
+            text_size=12,
+            border_radius=8,
+            bgcolor=PALETA_FLET["input_bg"],
+            color=PALETA_FLET["text_dark"],
+            border_color=PALETA_FLET["border"],
+            focused_border_color=PALETA_FLET["ocean"],
+            dense=True,
+        )
+        self.dd_usr_rol = ft.Dropdown(
+            label="Rol en el sistema",
+            value="Usuario solicitante",
+            text_size=12,
+            border_radius=8,
+            bgcolor=PALETA_FLET["input_bg"],
+            color=PALETA_FLET["text_dark"],
+            border_color=PALETA_FLET["border"],
+            focused_border_color=PALETA_FLET["ocean"],
+            dense=True,
+            expand=True,
+            options=[
+                ft.dropdown.Option("Usuario solicitante", "Usuario solicitante (Empleado)"),
+                ft.dropdown.Option("Técnico de soporte", "Técnico de soporte"),
+                ft.dropdown.Option("Administrador", "Administrador (Super Usuario)"),
+            ],
+        )
+        self.txt_usr_password = ft.TextField(
+            label="Contraseña",
+            hint_text="Escribe o edita la contraseña",
+            text_size=12,
+            border_radius=8,
+            bgcolor=PALETA_FLET["input_bg"],
+            color=PALETA_FLET["text_dark"],
+            border_color=PALETA_FLET["border"],
+            focused_border_color=PALETA_FLET["ocean"],
+            dense=True,
+        )
+
+        self.lista_usuarios_ui = ft.ListView(expand=True, spacing=0)
+        self.btn_toggle_claves = crear_boton_neutro(
+            "Ocultar claves" if self.mostrar_claves_tabla else "Ver claves",
+            ft.Icons.VISIBILITY_OFF_OUTLINED if self.mostrar_claves_tabla else ft.Icons.VISIBILITY_OUTLINED,
+            lambda _e: self._alternar_visibilidad_claves(),
+        )
+
+        tarjeta_form = ft.Container(
+            width=350,
+            bgcolor=PALETA_FLET["surface"],
+            border=ft.Border.all(1, PALETA_FLET["border"]),
+            border_radius=ft.BorderRadius.all(10),
+            padding=ft.Padding.all(16),
+            content=ft.Column(
+                spacing=12,
+                tight=True,
+                controls=[
+                    self.lbl_usr_form_titulo,
+                    self.txt_usr_username,
+                    self.txt_usr_nombre,
+                    self.txt_usr_email,
+                    ft.Row(controls=[self.dd_usr_rol]),
+                    self.txt_usr_password,
+                    ft.Row(
+                        spacing=8,
+                        controls=[
+                            ft.Container(
+                                expand=True,
+                                content=crear_boton_pildora(
+                                    "Guardar Usuario",
+                                    ft.Icons.SAVE_OUTLINED,
+                                    PALETA_FLET["ocean"],
+                                    lambda _e: self.page.run_task(self._guardar_usuario_async),
+                                    alto=38,
+                                ),
+                            ),
+                            crear_boton_neutro(
+                                "Nuevo",
+                                ft.Icons.ADD_ROUNDED,
+                                lambda _e: self._limpiar_form_usuario(),
+                                alto=38,
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+        cabecera_tabla = ft.Container(
+            bgcolor=PALETA_FLET["surface_soft"],
+            padding=ft.Padding.symmetric(horizontal=14, vertical=9),
+            border=ft.Border.only(bottom=ft.BorderSide(1, PALETA_FLET["border"])),
+            content=ft.Row(
+                spacing=10,
+                controls=[
+                    ft.Container(width=115, content=ft.Text("Usuario", size=12, weight=ft.FontWeight.W_600, color=PALETA_FLET["text_muted"])),
+                    ft.Container(expand=True, content=ft.Text("Nombre / Correo", size=12, weight=ft.FontWeight.W_600, color=PALETA_FLET["text_muted"])),
+                    ft.Container(width=125, content=ft.Text("Rol", size=12, weight=ft.FontWeight.W_600, color=PALETA_FLET["text_muted"])),
+                    ft.Container(width=110, content=ft.Text("Contraseña", size=12, weight=ft.FontWeight.W_600, color=PALETA_FLET["text_muted"])),
+                    ft.Container(width=72, content=ft.Text("Estado", size=12, weight=ft.FontWeight.W_600, color=PALETA_FLET["text_muted"])),
+                    ft.Container(width=112, alignment=ft.Alignment.CENTER_RIGHT, content=ft.Text("Acciones", size=12, weight=ft.FontWeight.W_600, color=PALETA_FLET["text_muted"])),
+                ],
+            ),
+        )
+
+        tarjeta_lista = ft.Container(
+            expand=True,
+            bgcolor=PALETA_FLET["surface"],
+            border=ft.Border.all(1, PALETA_FLET["border"]),
+            border_radius=ft.BorderRadius.all(10),
+            content=ft.Column(
+                spacing=0,
+                expand=True,
+                controls=[cabecera_tabla, self.lista_usuarios_ui],
+            ),
+        )
+
+        return ft.Column(
+            spacing=14,
+            expand=True,
+            controls=[
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Column(
+                            spacing=2,
+                            controls=[
+                                ft.Text("Usuarios y Claves", size=22, weight=ft.FontWeight.BOLD, color=PALETA_FLET["text_dark"]),
+                                ft.Text(
+                                    "Crea, edita y administra todas las cuentas y contraseñas del sistema en tiempo real.",
+                                    size=12,
+                                    color=PALETA_FLET["text_muted"],
+                                ),
+                            ],
+                        ),
+                        ft.Row(
+                            spacing=8,
+                            controls=[
+                                self.btn_toggle_claves,
+                                crear_boton_neutro(
+                                    "Actualizar",
+                                    ft.Icons.REFRESH_ROUNDED,
+                                    lambda _e: self.page.run_task(self._refrescar_usuarios_async),
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
+                ft.Row(
+                    spacing=16,
+                    expand=True,
+                    vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+                    controls=[tarjeta_form, tarjeta_lista],
+                ),
+            ],
+        )
+
+    def _alternar_visibilidad_claves(self) -> None:
+        self.mostrar_claves_tabla = not self.mostrar_claves_tabla
+        if hasattr(self, "btn_toggle_claves"):
+            self.btn_toggle_claves.content.controls[0].name = (
+                ft.Icons.VISIBILITY_OFF_OUTLINED if self.mostrar_claves_tabla else ft.Icons.VISIBILITY_OUTLINED
+            )
+            self.btn_toggle_claves.content.controls[-1].value = (
+                "Ocultar claves" if self.mostrar_claves_tabla else "Ver claves"
+            )
+        self.page.run_task(self._refrescar_usuarios_async)
+
+    def _limpiar_form_usuario(self) -> None:
+        self.usuario_edit_id = None
+        self.lbl_usr_form_titulo.value = "Crear Nuevo Usuario"
+        self.txt_usr_username.value = ""
+        self.txt_usr_nombre.value = ""
+        self.txt_usr_email.value = ""
+        self.dd_usr_rol.value = "Usuario solicitante"
+        self.txt_usr_password.value = ""
+        self.page.update()
+
+    def _cargar_usuario_en_form(self, u: Usuario) -> None:
+        self.usuario_edit_id = str(u.id)
+        self.lbl_usr_form_titulo.value = f"Editando: {u.username}"
+        self.txt_usr_username.value = u.username
+        self.txt_usr_nombre.value = u.nombre_completo
+        self.txt_usr_email.value = u.email
+        self.dd_usr_rol.value = u.rol
+        self.txt_usr_password.value = u.password_visible or ""
+        self.page.update()
+
+    async def _refrescar_usuarios_async(self) -> None:
+        usuarios = await asyncio.to_thread(self.usuario_service.listar_usuarios)
+        self.usuarios_cache = {str(u.id): u for u in usuarios}
+        self.lista_usuarios_ui.controls.clear()
+
+        if not usuarios:
+            self.lista_usuarios_ui.controls.append(
+                ft.Container(
+                    padding=30,
+                    alignment=ft.Alignment.CENTER,
+                    content=ft.Text("No hay usuarios registrados.", size=13, color=PALETA_FLET["text_muted"]),
+                )
+            )
+        else:
+            for u in usuarios:
+                clave_mostrar = (
+                    (u.password_visible or "••••••")
+                    if self.mostrar_claves_tabla
+                    else "••••••••"
+                )
+                es_sel = self.usuario_edit_id == str(u.id)
+                badge_activo = ft.Container(
+                    bgcolor=PALETA_FLET["success_soft"] if u.activo else PALETA_FLET["danger_soft"],
+                    border_radius=ft.BorderRadius.all(6),
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                    content=ft.Text(
+                        "Activo" if u.activo else "Inactivo",
+                        size=10,
+                        weight=ft.FontWeight.W_600,
+                        color=PALETA_FLET["success"] if u.activo else PALETA_FLET["danger"],
+                    ),
+                )
+                fila = ft.Container(
+                    bgcolor=PALETA_FLET["ocean_soft"] if es_sel else PALETA_FLET["surface"],
+                    padding=ft.Padding.symmetric(horizontal=14, vertical=10),
+                    border=ft.Border.only(bottom=ft.BorderSide(1, PALETA_FLET["border"])),
+                    ink=True,
+                    on_click=lambda _e, usr=u: self._cargar_usuario_en_form(usr),
+                    content=ft.Row(
+                        spacing=10,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Container(
+                                width=115,
+                                content=ft.Text(
+                                    u.username,
+                                    size=12,
+                                    weight=ft.FontWeight.BOLD,
+                                    color=PALETA_FLET["ocean"],
+                                    no_wrap=True,
+                                ),
+                            ),
+                            ft.Container(
+                                expand=True,
+                                content=ft.Column(
+                                    spacing=1,
+                                    tight=True,
+                                    controls=[
+                                        ft.Text(u.nombre_completo, size=12, weight=ft.FontWeight.W_600, color=PALETA_FLET["text_dark"], no_wrap=True),
+                                        ft.Text(u.email, size=11, color=PALETA_FLET["text_muted"], no_wrap=True),
+                                    ],
+                                ),
+                            ),
+                            ft.Container(
+                                width=125,
+                                content=ft.Text(u.rol, size=11, color=PALETA_FLET["text_dark"], no_wrap=True),
+                            ),
+                            ft.Container(
+                                width=110,
+                                content=ft.Text(
+                                    clave_mostrar,
+                                    size=12,
+                                    font_family="Consolas",
+                                    weight=ft.FontWeight.W_600,
+                                    color=PALETA_FLET["text_dark"],
+                                    no_wrap=True,
+                                ),
+                            ),
+                            ft.Container(width=72, content=badge_activo),
+                            ft.Container(
+                                width=112,
+                                content=ft.Row(
+                                    alignment=ft.MainAxisAlignment.END,
+                                    spacing=0,
+                                    controls=[
+                                        ft.IconButton(
+                                            icon=ft.Icons.EDIT_OUTLINED,
+                                            icon_size=17,
+                                            icon_color=PALETA_FLET["ocean"],
+                                            tooltip="Editar usuario y clave",
+                                            on_click=lambda _e, usr=u: self._cargar_usuario_en_form(usr),
+                                        ),
+                                        ft.IconButton(
+                                            icon=ft.Icons.TOGGLE_ON_OUTLINED if u.activo else ft.Icons.TOGGLE_OFF_OUTLINED,
+                                            icon_size=19,
+                                            icon_color=PALETA_FLET["success"] if u.activo else PALETA_FLET["text_muted"],
+                                            tooltip="Desactivar cuenta" if u.activo else "Activar cuenta",
+                                            on_click=lambda _e, usr=u: self.page.run_task(self._alternar_estado_usuario_async, usr),
+                                        ),
+                                        ft.IconButton(
+                                            icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
+                                            icon_size=17,
+                                            icon_color=PALETA_FLET["danger"],
+                                            tooltip="Eliminar usuario",
+                                            on_click=lambda _e, usr=u: self._confirmar_eliminar_usuario(usr),
+                                        ),
+                                    ],
+                                ),
+                            ),
+                        ],
+                    ),
+                )
+                self.lista_usuarios_ui.controls.append(fila)
+        self.page.update()
+
+    async def _guardar_usuario_async(self) -> None:
+        if not self.usuario_actual:
+            return
+        username = (self.txt_usr_username.value or "").strip()
+        nombre = (self.txt_usr_nombre.value or "").strip()
+        email = (self.txt_usr_email.value or "").strip()
+        rol = self.dd_usr_rol.value or "Usuario solicitante"
+        pwd = (self.txt_usr_password.value or "").strip()
+
+        if self.usuario_edit_id:
+            ok, msg = await asyncio.to_thread(
+                self.usuario_service.actualizar_usuario,
+                self.usuario_edit_id,
+                username,
+                nombre,
+                email,
+                rol,
+                pwd,
+                self.usuario_actual.nombre_completo,
+            )
+        else:
+            ok, msg, _nuevo = await asyncio.to_thread(
+                self.usuario_service.crear_usuario,
+                username,
+                nombre,
+                email,
+                rol,
+                pwd,
+                self.usuario_actual.nombre_completo,
+            )
+
+        if not ok:
+            self._notificar(msg, PALETA_FLET["danger"])
+            return
+
+        self._notificar(msg, PALETA_FLET["success"])
+        self._limpiar_form_usuario()
+        await self._refrescar_usuarios_async()
+
+    async def _alternar_estado_usuario_async(self, u: Usuario) -> None:
+        if not self.usuario_actual:
+            return
+        if str(u.id) == "1" and u.activo:
+            self._notificar("No se puede desactivar el Super Administrador principal.", PALETA_FLET["amber"])
+            return
+        ok, msg = await asyncio.to_thread(
+            self.usuario_service.cambiar_estado_usuario,
+            u.id,
+            not u.activo,
+            self.usuario_actual.nombre_completo,
+        )
+        self._notificar(msg, PALETA_FLET["success"] if ok else PALETA_FLET["danger"])
+        await self._refrescar_usuarios_async()
+
+    def _confirmar_eliminar_usuario(self, u: Usuario) -> None:
+        if str(u.id) == "1":
+            self._notificar("No se puede eliminar la cuenta Super Administrador principal.", PALETA_FLET["amber"])
+            return
+
+        def _si(_e):
+            self.page.pop_dialog()
+            ok, msg = self.usuario_service.eliminar_usuario(
+                u.id,
+                usuario_autor=self.usuario_actual.nombre_completo if self.usuario_actual else "Administrador",
+            )
+            if ok and self.usuario_edit_id == str(u.id):
+                self._limpiar_form_usuario()
+            self._notificar(msg, PALETA_FLET["success"] if ok else PALETA_FLET["danger"])
+            self.page.run_task(self._refrescar_usuarios_async)
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Eliminar Usuario"),
+            content=ft.Text(f"¿Desea eliminar permanentemente la cuenta '{u.username}' ({u.nombre_completo})?"),
+            actions=[
+                ft.TextButton(content="Cancelar", on_click=lambda _e: self.page.pop_dialog()),
+                ft.FilledButton(content="Eliminar", bgcolor=PALETA_FLET["danger"], on_click=_si),
+            ],
+        )
+        self.page.show_dialog(dlg)
+
+    # =========================================================================
     # BUCLE DE EVENTOS EN TIEMPO REAL
     # =========================================================================
     async def _bucle_eventos_y_actualizacion_async(self) -> None:
@@ -1942,7 +2394,9 @@ class AppTecnicoFlet:
                     await self._refrescar_tickets_async()
                     if self.mostrando_detalle_ticket:
                         await self._refrescar_chat_ticket_async(False)
-                elif self.modulo_actual == "informes":
+                elif self.modulo_actual == "usuarios" and self._es_admin():
+                    await self._refrescar_usuarios_async()
+                elif self.modulo_actual == "informes" and self._es_admin():
                     await self._refrescar_reportes_async()
             elif self.modulo_actual == "tickets" and self.mostrando_detalle_ticket and self.ticket_sel is not None:
                 await self._refrescar_chat_ticket_async(False)
@@ -1957,6 +2411,7 @@ def ejecutar_app_tecnico_flet(
     componentes: tuple,
     auto_login_tecnico: bool = False,
     abrir_empleado_al_iniciar: bool = False,
+    auto_login_admin: bool = False,
 ) -> None:
     def _main(page: ft.Page):
         app = AppTecnicoFlet(
@@ -1964,6 +2419,7 @@ def ejecutar_app_tecnico_flet(
             componentes=componentes,
             auto_login_tecnico=auto_login_tecnico,
             abrir_empleado_al_iniciar=abrir_empleado_al_iniciar,
+            auto_login_admin=auto_login_admin,
         )
 
         def _on_disconnect(_e):

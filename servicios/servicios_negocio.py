@@ -126,6 +126,7 @@ class UsuarioService:
             rol=rol,
             password_hash=pwd_hash,
             salt=salt,
+            password_visible=password,
             activo=True,
         )
         guardado = self.usuario_repo.guardar(nuevo)
@@ -155,15 +156,21 @@ class UsuarioService:
         u = self.usuario_repo.buscar_por_id(str(user_id))
         if not u:
             return False, "Usuario no encontrado."
-        if not username.strip() or not nombre_completo.strip() or not email.strip():
+        nuevo_user = username.strip()
+        if not nuevo_user or not nombre_completo.strip() or not email.strip():
             return False, "Usuario, nombre y correo son obligatorios."
-        u.username = username.strip()
+        existente = self.usuario_repo.buscar_por_username(nuevo_user)
+        if existente and str(existente.id) != str(u.id):
+            return False, f"El nombre de usuario '{nuevo_user}' ya pertenece a otra cuenta."
+        u.username = nuevo_user
         u.nombre_completo = nombre_completo.strip()
         u.email = email.strip()
         if rol in self.ROLES_VALIDOS:
             u.rol = rol
         if password_opcional.strip():
-            u.password_hash, u.salt = generar_hash_password(password_opcional.strip())
+            clave_nueva = password_opcional.strip()
+            u.password_hash, u.salt = generar_hash_password(clave_nueva)
+            u.password_visible = clave_nueva
         self.usuario_repo.guardar(u)
         self._auditar(usuario_autor, "EDITAR_USUARIO", f"Editado usuario {u.username} ({u.rol}).")
         return True, f"Usuario '{u.username}' actualizado correctamente."

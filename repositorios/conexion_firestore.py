@@ -101,9 +101,8 @@ class GestorFirestore:
             with self.mutex_db:
                 for col, docs in data.items():
                     if col in self._colecciones_memoria and isinstance(docs, dict):
-                        if col == "usuarios":
-                            docs = {k: v for k, v in docs.items() if str(k) in ("2", "4", "5")}
                         self._colecciones_memoria[col] = docs
+                self._asegurar_usuarios_base_y_claves()
                 self._mtime_cache_local = mtime
         except Exception:
             pass
@@ -239,13 +238,11 @@ class GestorFirestore:
                     docs_limpios: Dict[str, Dict[str, Any]] = {}
                     for d in snaps:
                         doc_id = str(d.id)
-                        if nombre_col == "usuarios" and doc_id not in ("2", "4", "5"):
-                            continue
                         item = d.to_dict() or {}
                         item["id"] = doc_id
                         if nombre_col == "usuarios" and doc_id == "2":
-                            item["username"] = "tecnico"
-                            item["nombre_completo"] = "Juan David Piracón Guauque"
+                            if not item.get("nombre_completo"):
+                                item["nombre_completo"] = "Juan David Piracón Guauque"
                         docs_limpios[doc_id] = item
                     with lock_res:
                         resultados_dict[nombre_col] = docs_limpios
@@ -314,6 +311,8 @@ class GestorFirestore:
                     elif nombre_col in ("activos", "usuarios", "sla_matriz"):
                         if nuevos_docs and actual_col != nuevos_docs:
                             self._colecciones_memoria[nombre_col] = nuevos_docs
+                            if nombre_col == "usuarios":
+                                self._asegurar_usuarios_base_y_claves()
                             hubo_cambios = True
                         self.contador_operaciones_io += 1
 
@@ -479,16 +478,39 @@ class GestorFirestore:
     # CATÁLOGO BASE (CERO TICKETS Y CERO REPORTES GUARDADOS POR DEFECTO)
     # =========================================================================
 
+    def _asegurar_usuarios_base_y_claves(self) -> None:
+        """Asegura que exista la cuenta Super Administrador (id='1') y claves visibles en cuentas base."""
+        usuarios = self._colecciones_memoria.setdefault("usuarios", {})
+        if "1" not in usuarios:
+            pwd_hash, salt = generar_hash_password("admin123")
+            usuarios["1"] = {
+                "id": "1",
+                "username": "admin",
+                "nombre_completo": "Super Administrador TI",
+                "email": "admin@unitropico.edu.co",
+                "rol": "Administrador",
+                "password_hash": pwd_hash,
+                "salt": salt,
+                "password_visible": "admin123",
+                "activo": True,
+                "fecha_creacion": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            }
+        claves_base = {"1": "admin123", "2": "tecnico123", "4": "user123", "5": "user123"}
+        for uid, clave_def in claves_base.items():
+            if uid in usuarios and not usuarios[uid].get("password_visible"):
+                usuarios[uid]["password_visible"] = clave_def
+
     def _sembrar_catalogo_minimo(self) -> None:
         with self.mutex_db:
             if self._colecciones_memoria["usuarios"]:
                 return
 
-            # 3 cuentas activas (sin admin): Técnico (Juan David Piracón Guauque), empleado1 y empleado2
+            # Cuentas base: Super Administrador, Técnico y Empleados solicitantes
             usuarios_seed = [
+                ("1", "admin", "Super Administrador TI", "admin@unitropico.edu.co", "Administrador", "admin123"),
                 ("2", "tecnico", "Juan David Piracón Guauque", "jpiracon@unitropico.edu.co", "Técnico de soporte", "tecnico123"),
-                ("4", "empleado1", "Laura Sofía Mendoza", "lmendoza@unitropico.edu.co", "Usuario solicitante", "user123"),
-                ("5", "empleado2", "Carlos Andrés Ramírez", "cramirez@unitropico.edu.co", "Usuario solicitante", "user123"),
+                ("4", "empleado1", "Laura Sofía Mendoza (Contabilidad)", "lmendoza@unitropico.edu.co", "Usuario solicitante", "user123"),
+                ("5", "empleado2", "Carlos Andrés Ramírez (Talento Humano)", "cramirez@unitropico.edu.co", "Usuario solicitante", "user123"),
             ]
             for uid, uname, nombre, correo, rol, clave in usuarios_seed:
                 pwd_hash, salt = generar_hash_password(clave)
@@ -500,6 +522,7 @@ class GestorFirestore:
                     "rol": rol,
                     "password_hash": pwd_hash,
                     "salt": salt,
+                    "password_visible": clave,
                     "activo": True,
                     "fecha_creacion": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 }
